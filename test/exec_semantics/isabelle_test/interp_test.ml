@@ -1147,9 +1147,6 @@ let rec fold f x1 s = match f, x1, s with f, x :: xs, s -> fold f xs (f x s)
 
 let rec rev xs = fold (fun a b -> a :: b) xs [];;
 
-let rec null = function [] -> true
-               | x :: xs -> false;;
-
 let rec plus_word _A a b = of_int _A (plus_inta (the_int _A a) (the_int _A b));;
 
 let rec push_bit_word _A
@@ -1906,9 +1903,6 @@ let rec of_nata _A
 
 let rec of_nat _A
   n = Word (take_bit_int (len_of _A.len0_len Type) (of_nata semiring_1_int n));;
-
-let rec butlast = function [] -> []
-                  | x :: xs -> (if null xs then [] else x :: butlast xs);;
 
 let rec the_nat _A w = nat (the_int _A w);;
 
@@ -3584,8 +3578,7 @@ let rec eval_exit
      (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 One)))))))))))))))
          else stack_pointer ss)
        in
-     let z = butlast (call_frames ss) in
-     let ssa = Stack_state_ext (x, y, z, ()) in
+     let ssa = Stack_state_ext (x, y, call_frames ss, ()) in
      let pc = target_pc frame in
       (pc, (rsa, ssa)));;
 

@@ -593,14 +593,6 @@ let rec nth_error l = function
            | [] -> None
            | _::l0 -> nth_error l0 n1)
 
-(** val removelast : 'a1 list -> 'a1 list **)
-
-let rec removelast = function
-| [] -> []
-| a::l0 -> (match l0 with
-            | [] -> []
-            | _::_ -> a::(removelast l0))
-
 (** val rev : 'a1 list -> 'a1 list **)
 
 let rec rev = function
@@ -9966,8 +9958,9 @@ let eval_exit rm ss is_v1 =
               (Int64.mul (Int64.repr (Zpos (XO XH))) stack_frame_size)
        else ss.stack_pointer
      in
-     let z0 = removelast ss.call_frames in
-     let ss' = { call_depth = x; stack_pointer = y; call_frames = z0 } in
+     let ss' = { call_depth = x; stack_pointer = y; call_frames =
+       ss.call_frames }
+     in
      let pc = frame.target_pc in ((pc, rm'), ss')
    | None -> ((Int64.zero, rm), ss))
 
