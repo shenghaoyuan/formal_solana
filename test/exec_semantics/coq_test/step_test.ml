@@ -9650,6 +9650,10 @@ let eval_hor64 dst imm rm = function
 let eval_pqr32_aux1 pop dst sop rm =
   let dv = Int.repr (Int64.signed (eval_reg dst rm)) in
   let sv = eval_snd_op_i32 sop rm in
+  let overflow =
+    (&&) (Z.eqb (Int.signed dv) Int.min_signed)
+      (Z.eqb (Int.signed sv) (Zneg XH))
+  in
   (match pop with
    | BPF_LMUL ->
      OKS (Coq_reg_Map.set dst (Int64.repr (Int.unsigned (Int.mul dv sv))) rm)
@@ -9658,6 +9662,7 @@ let eval_pqr32_aux1 pop dst sop rm =
      then (match sop with
            | SOImm _ -> NOK
            | SOReg _ -> OKN)
+     else if overflow then OKN
      else OKS
             (Coq_reg_Map.set dst (Int64.repr (Int.signed (Int.divs dv sv)))
               rm)
@@ -9666,6 +9671,7 @@ let eval_pqr32_aux1 pop dst sop rm =
      then (match sop with
            | SOImm _ -> NOK
            | SOReg _ -> OKN)
+     else if overflow then OKN
      else OKS
             (Coq_reg_Map.set dst (Int64.repr (Int.signed (Int.mods dv sv)))
               rm)
@@ -9735,18 +9741,24 @@ let eval_pqr64_aux1 pop dst sop rm =
 let eval_pqr64_aux2 pop dst sop rm =
   let dv = eval_reg dst rm in
   let sv = eval_snd_op_i64 sop rm in
+  let overflow =
+    (&&) (Z.eqb (Int64.signed dv) Int64.min_signed)
+      (Z.eqb (Int64.signed sv) (Zneg XH))
+  in
   (match pop with
    | BPF_SDIV ->
      if Z.eqb (Int64.signed sv) Z0
      then (match sop with
            | SOImm _ -> NOK
            | SOReg _ -> OKN)
+     else if overflow then OKN
      else OKS (Coq_reg_Map.set dst (Int64.divs dv sv) rm)
    | BPF_SREM ->
      if Z.eqb (Int64.signed sv) Z0
      then (match sop with
            | SOImm _ -> NOK
            | SOReg _ -> OKN)
+     else if overflow then OKN
      else OKS (Coq_reg_Map.set dst (Int64.mods dv sv) rm)
    | _ -> OKN)
 

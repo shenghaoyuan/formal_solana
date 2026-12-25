@@ -2448,6 +2448,12 @@ let rec rust_sdiv
                         (if less_eq_int Zero_int c then Some c
                           else Some (plus_inta c one_inta)))));;
 
+(* Keep the signed Rust operations below and check the operand width first. *)
+let signed_overflow len dv sv =
+  let high_bit = minus_nat (len_of len.len0_len Type) (Suc Zero_nat) in
+  equal_inta sv (Neg One) &&
+  equal_inta dv (uminus_inta (power power_int (Pos (Bit0 One)) high_bit));;
+
 let rec eval_pqr64_aux2
   pop dst sop rs =
     (let dv =
@@ -2463,10 +2469,13 @@ let rec eval_pqr64_aux2
              (len_bit0 (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1)))))))
          (eval_snd_op_i64 sop rs)
        in
+     let len = len_bit0 (len_bit0 (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))) in
+     let overflow = signed_overflow len dv sv in
       (match pop with BPF_LMUL -> OKN | BPF_UDIV -> OKN | BPF_UREM -> OKN
         | BPF_SDIV ->
           (if equal_inta sv Zero_int
             then (match sop with SOImm _ -> NOK | SOReg _ -> OKN)
+            else if overflow then OKN
             else (match rust_sdiv dv sv with None -> NOK
                    | Some res ->
                      OKS (fun_upd equal_bpf_ireg rs dst
@@ -2479,6 +2488,7 @@ let rec eval_pqr64_aux2
         | BPF_SREM ->
           (if equal_inta sv Zero_int
             then (match sop with SOImm _ -> NOK | SOReg _ -> OKN)
+            else if overflow then OKN
             else (match rust_srem dv sv with None -> NOK
                    | Some res ->
                      OKS (fun_upd equal_bpf_ireg rs dst
@@ -2663,6 +2673,8 @@ let rec eval_pqr32_aux1
          (eval_reg dst rs)
        in
      let sv = eval_snd_op_i32 sop rs in
+     let len = len_signed (len_bit0 (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))) in
+     let overflow = signed_overflow len (the_signed_int len dv) (the_signed_int len sv) in
       (match pop
         with BPF_LMUL ->
           OKS (fun_upd equal_bpf_ireg rs dst
@@ -2688,6 +2700,7 @@ let rec eval_pqr32_aux1
                        (len_bit0
                          (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1)))))))
             then (match sop with SOImm _ -> NOK | SOReg _ -> OKN)
+            else if overflow then OKN
             else (match
                    rust_sdiv
                      (the_signed_int
@@ -2721,6 +2734,7 @@ let rec eval_pqr32_aux1
                        (len_bit0
                          (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1)))))))
             then (match sop with SOImm _ -> NOK | SOReg _ -> OKN)
+            else if overflow then OKN
             else (match
                    rust_srem
                      (the_signed_int

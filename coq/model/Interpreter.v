@@ -345,6 +345,9 @@ Definition eval_pqr32_aux1
   (pop : pqrop) (dst : bpf_ireg) (sop : snd_op) (rm : reg_map) : @option2 reg_map :=
   let dv : int := Int.repr (Int64.signed (eval_reg dst rm)) in
   let sv : int := eval_snd_op_i32 sop rm in
+  (* Both signed division and remainder trap on MIN / -1. *)
+  let overflow := andb (Z.eqb (Int.signed dv) Int.min_signed)
+                       (Z.eqb (Int.signed sv) (-1)) in
   match pop with
   | BPF_LMUL => OKS (reg_Map.set dst (Int64.repr (Int.unsigned (Int.mul dv sv))) rm)
   | BPF_SDIV => 
@@ -353,6 +356,7 @@ Definition eval_pqr32_aux1
         | SOImm _ => NOK
         | _ => OKN
         end
+      else if overflow then OKN
       else
         OKS (reg_Map.set dst (Int64.repr (Int.signed (Int.divs dv sv))) rm)
   | BPF_SREM => 
@@ -361,6 +365,7 @@ Definition eval_pqr32_aux1
         | SOImm _ => NOK
         | _ => OKN
         end
+      else if overflow then OKN
       else
         OKS (reg_Map.set dst (Int64.repr (Int.signed (Int.mods dv sv))) rm)
   | _ => OKN
@@ -432,6 +437,9 @@ Definition eval_pqr64_aux2
   (pop : pqrop) (dst : bpf_ireg) (sop : snd_op) (rm : reg_map) : @option2 reg_map :=
   let dv : int64 := eval_reg dst rm in
   let sv : int64 := eval_snd_op_i64 sop rm in
+  (* Both signed division and remainder trap on MIN / -1. *)
+  let overflow := andb (Z.eqb (Int64.signed dv) Int64.min_signed)
+                       (Z.eqb (Int64.signed sv) (-1)) in
   match pop with
   | BPF_SDIV =>
       if Z.eqb (Int64.signed sv) Z0 then
@@ -439,6 +447,7 @@ Definition eval_pqr64_aux2
         | SOImm _ => NOK
         | _ => OKN
         end
+      else if overflow then OKN
       else
         OKS (reg_Map.set dst (Int64.divs dv sv) rm)
   | BPF_SREM => 
@@ -447,6 +456,7 @@ Definition eval_pqr64_aux2
         | SOImm _ => NOK
         | _ => OKN
         end
+      else if overflow then OKN
       else
         OKS (reg_Map.set dst (Int64.mods dv sv) rm)
   | _ => OKN
@@ -807,6 +817,24 @@ Fixpoint bpf_interp
           else BPF_EFlag
       end
   end.
+
+(* The eight V2 cases from test_err_divide_overflow in tests/execution.rs. *)
+Example pqr_signed_overflow :
+  let traps (wide : bool) op src :=
+    let rs : reg_map := fun r => match r with
+      | BR0 => Int64.repr (if wide then 2^63 else 2^31)
+      | BR1 => Int64.mone
+      | _ => Int64.zero
+      end in
+    let ins := (if wide then BPF_PQR64 else BPF_PQR) op BR0 src in
+    match step (Int64.repr 3) ins rs Mem.empty init_stack_state V2 init_func_map
+               false Int64.zero (Int64.repr 3) (Int64.repr 1024) 1%positive with
+    | BPF_EFlag => true
+    | _ => false
+    end in
+  forallb (fun wide => forallb (fun op => forallb (traps wide op)
+    [SOImm Int.mone; SOReg BR1]) [BPF_SDIV; BPF_SREM]) [false; true] = true.
+Proof. reflexivity. Qed.
 
 Example exit_preserves_frame_slots (v : SBPFV) (m : mem) (b : block) :
   let is_v1 := match v with V1 => true | _ => false end in
