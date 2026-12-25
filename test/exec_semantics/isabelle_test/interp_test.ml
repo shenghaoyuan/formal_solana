@@ -2081,6 +2081,29 @@ let rec call_frames
   (Stack_state_ext (call_depth, stack_pointer, call_frames, more)) =
     call_frames;;
 
+let rec frame_stride
+  gaps =
+    (if gaps
+      then times_worda
+             (len_bit0
+               (len_bit0 (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
+             (of_int
+               (len_bit0
+                 (len_bit0
+                   (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
+               (Pos (Bit0 (Bit0 (Bit0 (Bit0
+(Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 One))))))))))))))
+             (of_int
+               (len_bit0
+                 (len_bit0
+                   (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
+               (Pos (Bit0 One)))
+      else of_int
+             (len_bit0
+               (len_bit0 (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
+             (Pos (Bit0 (Bit0 (Bit0 (Bit0 (Bit0
+    (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 One))))))))))))));;
+
 let rec eval_reg dst rs = rs dst;;
 
 let rec list_update
@@ -2123,46 +2146,13 @@ let rec push_frame
         then (None, rs)
         else (let update2 =
                 (if is_v1
-                  then (if enable_stack_frame_gaps
-                         then plus_word
-                                (len_bit0
-                                  (len_bit0
-                                    (len_bit0
-                                      (len_bit0
-(len_bit0 (len_bit0 len_num1))))))
-                                (stack_pointer ss)
-                                (times_worda
-                                  (len_bit0
-                                    (len_bit0
-                                      (len_bit0
-(len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                                  (of_int
-                                    (len_bit0
-                                      (len_bit0
-(len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                                    (Pos (Bit0
-   (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0
- (Bit0 (Bit0 (Bit0 (Bit0 One))))))))))))))
-                                  (of_int
-                                    (len_bit0
-                                      (len_bit0
-(len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                                    (Pos (Bit0 One))))
-                         else plus_word
-                                (len_bit0
-                                  (len_bit0
-                                    (len_bit0
-                                      (len_bit0
-(len_bit0 (len_bit0 len_num1))))))
-                                (stack_pointer ss)
-                                (of_int
-                                  (len_bit0
-                                    (len_bit0
-                                      (len_bit0
-(len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                                  (Pos (Bit0
- (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0
-     (Bit0 (Bit0 (Bit0 One)))))))))))))))
+                  then plus_word
+                         (len_bit0
+                           (len_bit0
+                             (len_bit0
+                               (len_bit0 (len_bit0 (len_bit0 len_num1))))))
+                         (stack_pointer ss)
+                         (frame_stride enable_stack_frame_gaps)
                   else stack_pointer ss)
                 in
               let update3 =
@@ -3538,7 +3528,7 @@ let rec pop_frame
                    (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1)))))))));;
 
 let rec eval_exit
-  rs ss is_v1 =
+  rs ss is_v1 enable_stack_frame_gaps =
     (let x =
        minus_word
          (len_bit0
@@ -3566,22 +3556,7 @@ let rec eval_exit
                 (len_bit0
                   (len_bit0
                     (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                (stack_pointer ss)
-                (times_worda
-                  (len_bit0
-                    (len_bit0
-                      (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                  (of_int
-                    (len_bit0
-                      (len_bit0
-                        (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                    (Pos (Bit0 One)))
-                  (of_int
-                    (len_bit0
-                      (len_bit0
-                        (len_bit0 (len_bit0 (len_bit0 (len_bit0 len_num1))))))
-                    (Pos (Bit0 (Bit0 (Bit0 (Bit0
-     (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 (Bit0 One)))))))))))))))
+                (stack_pointer ss) (frame_stride enable_stack_frame_gaps)
          else stack_pointer ss)
        in
      let z = butlast (call_frames ss) in
@@ -4346,7 +4321,8 @@ let rec step
                                (len_bit0 (len_bit0 (len_bit0 len_num1))))))
                          remain_cu cur_cu
                      then BPF_EFlag else BPF_Success (rs BR0))
-              else (let (pca, (rsa, ssa)) = eval_exit rs ss is_v1 in
+              else (let (pca, (rsa, ssa)) =
+                      eval_exit rs ss is_v1 enable_stack_frame_gaps in
                      BPF_OK (pca, rsa, m, ssa, sv, fm, cur_cu, remain_cu)))));;
 
 let rec init_func_map x = (fun _ -> None) x;;

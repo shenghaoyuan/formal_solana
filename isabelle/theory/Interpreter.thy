@@ -419,6 +419,9 @@ definition eval_jmp :: "condition \<Rightarrow> dst_ty \<Rightarrow> snd_op \<Ri
 
 subsection  \<open> CALL \<close>
 
+definition frame_stride :: "bool \<Rightarrow> u64" where
+"frame_stride gaps = (if gaps then stack_frame_size * 2 else stack_frame_size)"
+
 definition push_frame:: "reg_map \<Rightarrow> stack_state \<Rightarrow> bool \<Rightarrow> u64 \<Rightarrow> bool \<Rightarrow> stack_state option \<times> reg_map" where 
 "push_frame rs ss is_v1 pc enable_stack_frame_gaps = (
   let npc = pc +1 in
@@ -431,11 +434,8 @@ definition push_frame:: "reg_map \<Rightarrow> stack_state \<Rightarrow> bool \<
     if update1 = max_call_depth then (None, rs)
     else (
       let update2 =
-        if is_v1 then (
-          if enable_stack_frame_gaps then
-            stack_pointer ss + stack_frame_size *2
-          else
-            stack_pointer ss + stack_frame_size)
+        if is_v1 then
+          stack_pointer ss + frame_stride enable_stack_frame_gaps
         else
           stack_pointer ss;  
         update3 = (call_frames ss)[unat(call_depth ss):= frame] in
@@ -484,8 +484,8 @@ definition pop_frame:: "stack_state \<Rightarrow> CallFrame" where
 
 subsection  \<open> EXIT \<close>
                                        
-definition eval_exit :: "reg_map \<Rightarrow> stack_state \<Rightarrow> bool \<Rightarrow> (u64 \<times> reg_map \<times> stack_state)" where
-"eval_exit rs ss is_v1 = (
+definition eval_exit :: "reg_map \<Rightarrow> stack_state \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> (u64 \<times> reg_map \<times> stack_state)" where
+"eval_exit rs ss is_v1 enable_stack_frame_gaps = (
   let x = call_depth ss-1 in
   let frame = pop_frame ss in
   let rs'= (((((
@@ -496,7 +496,7 @@ definition eval_exit :: "reg_map \<Rightarrow> stack_state \<Rightarrow> bool \<
               #BR6  <-- ((caller_saved_registers frame)!(0))) in 
   let y =
     if is_v1 then
-      (stack_pointer ss - (2 * stack_frame_size))
+      stack_pointer ss - frame_stride enable_stack_frame_gaps
     else
       stack_pointer ss in 
   let z = butlast (call_frames ss) in
@@ -601,9 +601,18 @@ fun step :: "u64 \<Rightarrow> bpf_instruction \<Rightarrow> reg_map \<Rightarro
       else
         BPF_Success (rs BR0)
     else (
-      let (pc', rs', ss') = eval_exit rs ss is_v1 in
+      let (pc', rs', ss') = eval_exit rs ss is_v1 enable_stack_frame_gaps in
         BPF_OK pc' rs' m ss' sv fm (cur_cu+1) remain_cu)) 
 )"
+
+lemma v1_exit_restores_sp:
+  "(case push_frame init_reg_map init_stack_state True 0 gaps of
+      (Some ss, rs) \<Rightarrow>
+        (case step 1 BPF_EXIT rs init_mem ss V1 init_func_map gaps 0 1 2 of
+           BPF_OK _ _ _ ss' _ _ _ _ \<Rightarrow> stack_pointer ss' = stack_pointer init_stack_state
+         | _ \<Rightarrow> False)
+    | _ \<Rightarrow> False)"
+  by (simp add: push_frame_def init_stack_state_def eval_exit_def Let_def)
 
 fun bpf_interp :: "nat \<Rightarrow> bpf_bin \<Rightarrow> bpf_state \<Rightarrow> bool \<Rightarrow> u64 \<Rightarrow> bpf_state" where
 "bpf_interp 0 _ _ _ _ = BPF_EFlag" | 

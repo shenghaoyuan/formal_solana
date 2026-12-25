@@ -540,6 +540,10 @@ Definition list_update {A : Type} (l : list A) (n : nat) (x : A) : list A :=
   firstn n l ++ [x] ++ skipn (S n) l.
 
 (*  CALL  *)
+Definition frame_stride (enable_stack_frame_gaps : bool) : int64 :=
+  if enable_stack_frame_gaps then Int64.mul stack_frame_size (Int64.repr 2)
+  else stack_frame_size.
+
 Definition push_frame 
   (rm : reg_map) (ss : stack_state) (is_v1 : bool) (pc : int64) (enable_stack_frame_gaps : bool) : (option stack_state) * reg_map :=
   let npc := Int64.add pc (Int64.repr 1%Z) in
@@ -556,10 +560,7 @@ Definition push_frame
   else
     let update2 := 
       if is_v1 then 
-        if enable_stack_frame_gaps then 
-          Int64.add (stack_pointer ss) (Int64.mul stack_frame_size (Int64.repr 2))
-        else 
-          Int64.add (stack_pointer ss) stack_frame_size
+        Int64.add (stack_pointer ss) (frame_stride enable_stack_frame_gaps)
       else 
         stack_pointer ss in
     let update3 := 
@@ -623,7 +624,8 @@ Definition pop_frame (ss : stack_state) : CallFrame :=
   end.
 
 (*  EXIT  *)
-Definition eval_exit (rm : reg_map) (ss : stack_state) (is_v1 : bool) : (int64 * reg_map * stack_state) :=
+Definition eval_exit (rm : reg_map) (ss : stack_state)
+    (is_v1 enable_stack_frame_gaps : bool) : (int64 * reg_map * stack_state) :=
   let x := Int64.sub (call_depth ss) Int64.one in
   match List.nth_error (call_frames ss) (Z.to_nat (Int64.unsigned x)) with
   | None =>
@@ -637,7 +639,7 @@ Definition eval_exit (rm : reg_map) (ss : stack_state) (is_v1 : bool) : (int64 *
                 (reg_Map.set BR6 (List.nth 0 (caller_saved_registers frame) Int64.zero) rm)))) in
       let y :=
         if is_v1 then
-          Int64.sub (stack_pointer ss) (Int64.mul (Int64.repr 2) stack_frame_size)
+          Int64.sub (stack_pointer ss) (frame_stride enable_stack_frame_gaps)
         else
           stack_pointer ss in
       let z := List.removelast (call_frames ss) in
@@ -763,12 +765,24 @@ Definition step (pc : int64) (ins : bpf_instruction) (rm : reg_map) (m : mem) (s
         else
           BPF_Success (rm BR0)
       else
-        let result := eval_exit rm ss is_v1 in
+        let result := eval_exit rm ss is_v1 enable_stack_frame_gaps in
         match result with
         | (pc', rm', ss') =>
             BPF_OK pc' rm' m ss' sv fm (Int64.add cur_cu Int64.one) remain_cu
         end
   end.
+
+Example v1_exit_restores_sp (gaps : bool) (m : mem) (b : block) :
+  match push_frame init_reg_map init_stack_state true Int64.zero gaps with
+  | (Some ss, rm) =>
+      match step Int64.one BPF_EXIT rm m ss V1 init_func_map gaps
+                 Int64.zero Int64.one (Int64.repr 2) b with
+      | BPF_OK _ _ _ after _ _ _ _ => stack_pointer after = stack_pointer init_stack_state
+      | _ => False
+      end
+  | _ => False
+  end.
+Proof. destruct gaps; reflexivity. Qed.
 
 Fixpoint bpf_interp 
   (n : nat) (prog : bpf_bin) (st : bpf_state) (enable_stack_frame_gaps : bool) (program_vm_addr : int64) (b: block) : bpf_state :=
