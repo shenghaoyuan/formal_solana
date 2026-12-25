@@ -642,11 +642,11 @@ Definition eval_exit (rm : reg_map) (ss : stack_state)
           Int64.sub (stack_pointer ss) (frame_stride enable_stack_frame_gaps)
         else
           stack_pointer ss in
-      let z := List.removelast (call_frames ss) in
       let ss' := {| 
         call_depth := x; 
         stack_pointer := y; 
-        call_frames := z 
+        (* The next call reuses the slot at the restored depth. *)
+        call_frames := call_frames ss
       |} in
       let pc := target_pc frame in
       (pc, rm', ss')
@@ -807,6 +807,19 @@ Fixpoint bpf_interp
           else BPF_EFlag
       end
   end.
+
+Example exit_preserves_frame_slots (v : SBPFV) (m : mem) (b : block) :
+  let is_v1 := match v with V1 => true | _ => false end in
+  match push_frame init_reg_map init_stack_state is_v1 Int64.zero true with
+  | (Some ss, rm) =>
+      match step Int64.one BPF_EXIT rm m ss v init_func_map true
+                 Int64.zero Int64.one (Int64.repr 2) b with
+      | BPF_OK _ _ _ after _ _ _ _ => call_frames after = call_frames ss
+      | _ => False
+      end
+  | _ => False
+  end.
+Proof. destruct v; reflexivity. Qed.
 
 Definition Z_to_byte_list (l : list Z) : list byte :=
   map (fun i => Byte.repr i) l.

@@ -499,8 +499,7 @@ definition eval_exit :: "reg_map \<Rightarrow> stack_state \<Rightarrow> bool \<
       stack_pointer ss - frame_stride enable_stack_frame_gaps
     else
       stack_pointer ss in 
-  let z = butlast (call_frames ss) in
-  let ss' = \<lparr>call_depth = x, stack_pointer= y, call_frames = z\<rparr> in
+  let ss' = \<lparr>call_depth = x, stack_pointer = y, call_frames = call_frames ss\<rparr> in
   let pc = target_pc frame in 
     (pc, rs', ss')
 )"
@@ -633,6 +632,15 @@ fun bpf_interp :: "nat \<Rightarrow> bpf_bin \<Rightarrow> bpf_state \<Rightarro
           bpf_interp n prog st1
             enable_stack_frame_gaps program_vm_addr
     else BPF_EFlag))"
+
+lemma exit_preserves_frame_slots:
+  "(case push_frame init_reg_map init_stack_state (v = V1) 0 True of
+      (Some ss, rs) \<Rightarrow>
+        (case step 1 BPF_EXIT rs init_mem ss v init_func_map True 0 1 2 of
+           BPF_OK _ _ _ ss' _ _ _ _ \<Rightarrow> call_frames ss' = call_frames ss
+         | _ \<Rightarrow> False)
+    | _ \<Rightarrow> False)"
+  by (cases v; simp add: push_frame_def init_stack_state_def eval_exit_def Let_def)
 
 definition int_to_u8_list :: "int list \<Rightarrow> u8 list" where
 "int_to_u8_list lp = (map (\<lambda>i. of_int i) lp)"
