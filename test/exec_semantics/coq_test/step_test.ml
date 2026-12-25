@@ -9867,6 +9867,12 @@ let eval_jmp cond dst sop rm =
 let list_update l n0 x =
   app (firstn n0 l) (app (x::[]) (skipn (S n0) l))
 
+(** val frame_stride : bool -> Int64.int **)
+
+let frame_stride = function
+| true -> Int64.mul stack_frame_size (Int64.repr (Zpos (XO XH)))
+| false -> stack_frame_size
+
 (** val push_frame :
     reg_map -> stack_state -> bool -> Int64.int -> bool -> stack_state
     option * reg_map **)
@@ -9886,10 +9892,8 @@ let push_frame rm ss is_v1 pc enable_stack_frame_gaps =
   then (None, rm)
   else let update2 =
          if is_v1
-         then if enable_stack_frame_gaps
-              then Int64.add ss.stack_pointer
-                     (Int64.mul stack_frame_size (Int64.repr (Zpos (XO XH))))
-              else Int64.add ss.stack_pointer stack_frame_size
+         then Int64.add ss.stack_pointer
+                (frame_stride enable_stack_frame_gaps)
          else ss.stack_pointer
        in
        let update3 =
@@ -9943,9 +9947,10 @@ let eval_call_imm pc src imm rm ss is_v1 fm enable_stack_frame_gaps =
    | None -> None)
 
 (** val eval_exit :
-    reg_map -> stack_state -> bool -> (Int64.int * reg_map) * stack_state **)
+    reg_map -> stack_state -> bool -> bool ->
+    (Int64.int * reg_map) * stack_state **)
 
-let eval_exit rm ss is_v1 =
+let eval_exit rm ss is_v1 enable_stack_frame_gaps =
   let x = Int64.sub ss.call_depth Int64.one in
   (match nth_error ss.call_frames (Z.to_nat (Int64.unsigned x)) with
    | Some frame ->
@@ -9962,8 +9967,7 @@ let eval_exit rm ss is_v1 =
      in
      let y =
        if is_v1
-       then Int64.sub ss.stack_pointer
-              (Int64.mul (Int64.repr (Zpos (XO XH))) stack_frame_size)
+       then Int64.sub ss.stack_pointer (frame_stride enable_stack_frame_gaps)
        else ss.stack_pointer
      in
      let z0 = removelast ss.call_frames in
@@ -10126,7 +10130,7 @@ let step pc ins rm m ss sv fm enable_stack_frame_gaps program_vm_addr cur_cu rem
      then if Int64.cmpu Cgt cur_cu remain_cu
           then BPF_EFlag
           else BPF_Success (rm BR0)
-     else let result = eval_exit rm ss is_v1 in
+     else let result = eval_exit rm ss is_v1 enable_stack_frame_gaps in
           let (p, ss') = result in
           let (pc', rm') = p in
           BPF_OK (pc', rm', m, ss', sv, fm, (Int64.add cur_cu Int64.one),
