@@ -283,11 +283,14 @@ definition eval_pqr32_aux1 :: "pqrop \<Rightarrow> dst_ty \<Rightarrow> snd_op \
 "eval_pqr32_aux1 pop dst sop rs  = (
   let dv :: i32 = scast (eval_reg dst rs) in (
   let sv :: i32 = eval_snd_op_i32 sop rs in (
+  let overflow = (dv = 0x80000000 \<and> sv = -1) in
   case pop of
   BPF_LMUL \<Rightarrow> OKS (rs#dst <-- (ucast (dv * sv))) |
   BPF_SDIV \<Rightarrow> if sv = 0 then (case sop of SOImm _ \<Rightarrow> NOK | _ \<Rightarrow> OKN)
+                        else if overflow then OKN
                         else OKS (rs#dst <-- (ucast (dv div sv))) |
   BPF_SREM \<Rightarrow> if sv = 0 then (case sop of SOImm _ \<Rightarrow> NOK | _ \<Rightarrow> OKN)
+                        else if overflow then OKN
                         else OKS (rs#dst <-- (ucast (dv mod sv))) |
   _ \<Rightarrow> OKN
 )))"
@@ -332,10 +335,13 @@ definition eval_pqr64_aux2 :: "pqrop \<Rightarrow> dst_ty \<Rightarrow> snd_op \
 "eval_pqr64_aux2 pop dst sop rs = (
   let dv :: i64 = scast (eval_reg dst rs) in (
   let sv :: i64 = eval_snd_op_i64 sop rs in (
+  let overflow = (dv = 0x8000000000000000 \<and> sv = -1) in
   case pop of
   BPF_SDIV \<Rightarrow> if sv = 0 then (case sop of SOImm _ \<Rightarrow> NOK | _ \<Rightarrow> OKN)
+                        else if overflow then OKN
                         else OKS (rs#dst <-- (ucast (dv div sv))) | 
   BPF_SREM \<Rightarrow> if sv = 0 then (case sop of SOImm _ \<Rightarrow> NOK | _ \<Rightarrow> OKN)
+                        else if overflow then OKN
                         else OKS (rs#dst <-- (ucast (dv mod sv))) |
   _ \<Rightarrow> OKN  
 )))"
@@ -632,6 +638,17 @@ fun bpf_interp :: "nat \<Rightarrow> bpf_bin \<Rightarrow> bpf_state \<Rightarro
           bpf_interp n prog st1
             enable_stack_frame_gaps program_vm_addr
     else BPF_EFlag))"
+
+(* The eight V2 cases from test_err_divide_overflow in tests/execution.rs. *)
+lemma pqr_signed_overflow:
+  "list_all (\<lambda>wide. list_all (\<lambda>opcode. list_all (\<lambda>src.
+    let rs = (\<lambda>r. if r = BR0 then (if wide then 0x8000000000000000 else 0x80000000)
+                   else if r = BR1 then -1 else 0);
+        ins = (if wide then BPF_PQR64 else BPF_PQR) opcode BR0 src
+    in case step 3 ins rs init_mem init_stack_state V2 init_func_map False 0 3 1024 of
+         BPF_EFlag \<Rightarrow> True | _ \<Rightarrow> False)
+    [SOImm (-1), SOReg BR1]) [BPF_SDIV, BPF_SREM]) [False, True]"
+  by eval
 
 lemma exit_preserves_frame_slots:
   "(case push_frame init_reg_map init_stack_state (v = V1) 0 True of
